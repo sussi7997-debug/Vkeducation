@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Enhance · клиентская коррекция изображений</title>
+<style>
+  :root{
+    --bg:#15130f;
+    --panel:#1d1a14;
+    --line:#3a3327;
+    --amber:#e8a13d;
+    --amber-dim:#8a672b;
+    --paper:#ece6d8;
+    --paper-dim:#a89f8c;
+    --red:#c1584a;
+    --green:#7a9e6a;
+    --mono: "SF Mono", "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+    --sans: "Inter", "Helvetica Neue", Arial, sans-serif;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; background:var(--bg); color:var(--paper);
+    font-family:var(--sans); min-height:100vh;
+  }
+  .wrap{max-width:960px;margin:0 auto;padding:32px 20px 80px;}
+  header{display:flex;align-items:baseline;justify-content:space-between;gap:16px;
+    border-bottom:1px solid var(--line); padding-bottom:18px; margin-bottom:28px;}
+  .eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--amber-dim);}
+  h1{font-size:22px;font-weight:600;margin:4px 0 0;letter-spacing:-.01em;}
+  .badge{font-family:var(--mono);font-size:11px;color:var(--paper-dim);border:1px solid var(--line);
+    padding:4px 8px;border-radius:3px;white-space:nowrap;}
+
+  .drop{
+    border:1px dashed var(--line); border-radius:6px; padding:36px 20px; text-align:center;
+    cursor:pointer; transition:border-color .15s, background .15s;
+  }
+  .drop:hover, .drop.drag{border-color:var(--amber); background:#1f1b13;}
+  .drop p{margin:0;color:var(--paper-dim);font-size:13px;}
+  .drop strong{color:var(--paper);font-weight:600;}
+  input[type=file]{display:none;}
+
+  .stage{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);
+    border-radius:6px;overflow:hidden;margin-top:24px;}
+  .pane{background:var(--panel);padding:14px;}
+  .pane h3{margin:0 0 10px;font-family:var(--mono);font-size:11px;letter-spacing:.08em;
+    text-transform:uppercase;color:var(--paper-dim);font-weight:500;}
+  .imgbox{aspect-ratio:4/3;background:#0e0c09;border-radius:4px;overflow:hidden;
+    display:flex;align-items:center;justify-content:center;}
+  .imgbox img{max-width:100%;max-height:100%;display:block;}
+  .imgbox .empty{color:var(--paper-dim);font-family:var(--mono);font-size:12px;}
+
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;
+    padding:18px 20px;margin-top:18px;}
+  .row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
+  .status-line{display:flex;align-items:center;gap:10px;font-family:var(--mono);font-size:13px;}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--paper-dim);}
+  .dot.queued{background:var(--paper-dim);}
+  .dot.processing{background:var(--amber);box-shadow:0 0 0 3px rgba(232,161,61,.18);}
+  .dot.done{background:var(--green);}
+  .dot.error{background:var(--red);}
+  .dot.cancelled{background:var(--paper-dim);}
+
+  .bar{height:4px;background:#0e0c09;border-radius:2px;overflow:hidden;flex:1;min-width:160px;}
+  .bar > div{height:100%;background:var(--amber);width:0%;transition:width .12s linear;}
+
+  .params{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px;margin-top:14px;
+    font-family:var(--mono);font-size:11px;}
+  .params .k{color:var(--paper-dim);display:block;}
+  .params .v{color:var(--amber);font-size:14px;}
+
+  button{
+    font-family:var(--sans);font-size:13px;font-weight:600;padding:8px 16px;border-radius:5px;
+    border:1px solid var(--line);background:transparent;color:var(--paper);cursor:pointer;
+  }
+  button.primary{background:var(--amber);color:#231a0c;border-color:var(--amber);}
+  button:disabled{opacity:.35;cursor:not-allowed;}
+  button:not(:disabled):hover{border-color:var(--amber);}
+
+  .log{margin-top:18px;font-family:var(--mono);font-size:11px;color:var(--paper-dim);
+    max-height:140px;overflow-y:auto;border-top:1px solid var(--line);padding-top:10px;}
+  .log div{padding:2px 0;}
+  .log .ev-done{color:var(--green);} .log .ev-error{color:var(--red);}
+
+  footer{margin-top:32px;font-size:12px;color:var(--paper-dim);line-height:1.6;}
+  a{color:var(--amber);}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <div class="eyebrow">Client-side ML · Real-time enhance</div>
+      <h1>Коррекция яркости, контрастности и цветности</h1>
+    </div>
+    <span class="badge" id="engineBadge">модель: загрузка…</span>
+  </header>
+
+  <label class="drop" id="drop" for="fileInput">
+    <p><strong>Перетащите фото сюда</strong> или нажмите, чтобы выбрать файл</p>
+    <p style="margin-top:6px">JPG · PNG · HEIC · BMP, до 15 Мпк</p>
+  </label>
+  <input type="file" id="fileInput" accept=".jpg,.jpeg,.png,.heic,.heif,.bmp,image/*" />
+
+  <div class="stage">
+    <div class="pane">
+      <h3>Исходное</h3>
+      <div class="imgbox" id="beforeBox"><span class="empty">нет изображения</span></div>
+    </div>
+    <div class="pane">
+      <h3>После коррекции</h3>
+      <div class="imgbox" id="afterBox"><span class="empty">ожидание задачи</span></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="status-line">
+      <span class="dot" id="dot"></span>
+      <span id="statusText">задач нет</span>
+      <div class="bar"><div id="barFill"></div></div>
+      <span id="progressText" style="font-family:var(--mono);font-size:12px;color:var(--paper-dim)"></span>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <button id="cancelBtn" disabled>Прервать задачу</button>
+      <button id="downloadBtn" class="primary" disabled>Скачать результат</button>
+      <span id="timing" style="font-family:var(--mono);font-size:11px;color:var(--paper-dim)"></span>
+    </div>
+    <div class="params" id="params"></div>
+    <div class="log" id="log"></div>
+  </div>
+
+  <footer>
+    Публичный API модуля: <code>submitTask</code>, <code>getTaskStatus</code>, <code>cancelTask</code>,
+    <code>getResult</code> + событие <code>taskstatuschange</code>. Вся обработка идёт в Web Worker —
+    интерфейс не блокируется. См. <a href="README.md">README.md</a> для описания архитектуры.
+  </footer>
+</div>
+
+<script type="module">
+import { ImageEnhancerAPI } from "./src/task-api.js";
+import { EnhancerModel } from "./src/model-runtime.js";
+
+const api = new ImageEnhancerAPI({ workerUrl: new URL("./src/worker.js", import.meta.url) });
+
+const $ = (id) => document.getElementById(id);
+const drop = $("drop"), fileInput = $("fileInput");
+const beforeBox = $("beforeBox"), afterBox = $("afterBox");
+const dot = $("dot"), statusText = $("statusText"), barFill = $("barFill"), progressText = $("progressText");
+const cancelBtn = $("cancelBtn"), downloadBtn = $("downloadBtn"), paramsBox = $("params");
+const logBox = $("log"), timingEl = $("timing"), engineBadge = $("engineBadge");
+
+let currentTaskId = null;
+let resultUrl = null;
+let startTime = 0;
+
+EnhancerModel.load(new URL("./model/enhancer-model.json", import.meta.url))
+  .then((m) => (engineBadge.textContent = `модель: ${m.meta.input_dim}→${m.meta.hidden_dim}→${m.meta.output_dim}, ${JSON.stringify(m.meta.test_mae.map(x=>+x.toFixed(3)))}`))
+  .catch(() => (engineBadge.textContent = "модель: ошибка загрузки"));
+
+["dragover", "dragenter"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("drag"); }));
+["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("drag"); }));
+drop.addEventListener("drop", (e) => { const f = e.dataTransfer.files[0]; if (f) handleFile(f); });
+fileInput.addEventListener("change", (e) => { const f = e.target.files[0]; if (f) handleFile(f); });
+
+cancelBtn.addEventListener("click", async () => {
+  if (currentTaskId) await api.cancelTask(currentTaskId);
+});
+
+downloadBtn.addEventListener("click", () => {
+  if (!resultUrl) return;
+  const a = document.createElement("a");
+  a.href = resultUrl; a.download = "enhanced.jpg"; a.click();
+});
+
+api.addEventListener("taskstatuschange", (e) => {
+  const { taskId, status, progress, error } = e.detail;
+  if (taskId !== currentTaskId) return;
+  logLine(`[${new Date().toLocaleTimeString()}] ${status} · ${(progress * 100).toFixed(0)}%`, status);
+  renderStatus(status, progress, error);
+
+  if (status === "done") onDone(taskId);
+});
+
+function handleFile(file) {
+  resetUI();
+  const beforeUrl = URL.createObjectURL(file);
+  beforeBox.innerHTML = `<img src="${beforeUrl}" />`;
+  startTime = performance.now();
+  currentTaskId = api.submitTask(file);
+  cancelBtn.disabled = false;
+  logLine(`отправлена задача ${currentTaskId.slice(0, 8)}…`, "info");
+}
+
+async function onDone(taskId) {
+  const blob = await api.getResult(taskId);
+  resultUrl = URL.createObjectURL(blob);
+  afterBox.innerHTML = `<img src="${resultUrl}" />`;
+  downloadBtn.disabled = false;
+  cancelBtn.disabled = true;
+  const elapsed = ((performance.now() - startTime) / 1000).toFixed(2);
+  timingEl.textContent = `обработано за ${elapsed} с`;
+
+  const { params } = api.tasks.get(taskId).meta || {};
+  if (params) renderParams(params);
+}
+
+function renderStatus(status, progress, error) {
+  dot.className = "dot " + status;
+  barFill.style.width = `${Math.round(progress * 100)}%`;
+  progressText.textContent = `${Math.round(progress * 100)}%`;
+  const labels = {
+    queued: "в очереди", processing: "обработка…", done: "готово",
+    error: "ошибка: " + (error || ""), cancelled: "прервано пользователем",
+  };
+  statusText.textContent = labels[status] || status;
+  if (status === "error" || status === "cancelled") cancelBtn.disabled = true;
+}
+
+function renderParams(p) {
+  paramsBox.innerHTML = `
+    <div><span class="k">WB (R/G/B)</span><span class="v">${p.wbGain.map(x=>x.toFixed(2)).join(" / ")}</span></div>
+    <div><span class="k">Чёрная точка</span><span class="v">${p.blackPoint.toFixed(3)}</span></div>
+    <div><span class="k">Белая точка</span><span class="v">${p.whitePoint.toFixed(3)}</span></div>
+    <div><span class="k">Гамма</span><span class="v">${p.gamma.toFixed(2)}</span></div>
+    <div><span class="k">Насыщенность</span><span class="v">×${p.satGain.toFixed(2)}</span></div>
+  `;
+}
+
+function logLine(text, kind) {
+  const div = document.createElement("div");
+  div.className = kind === "done" ? "ev-done" : kind === "error" ? "ev-error" : "";
+  div.textContent = text;
+  logBox.prepend(div);
+}
+
+function resetUI() {
+  afterBox.innerHTML = '<span class="empty">обработка…</span>';
+  downloadBtn.disabled = true;
+  paramsBox.innerHTML = "";
+  timingEl.textContent = "";
+  if (resultUrl) URL.revokeObjectURL(resultUrl);
+  resultUrl = null;
+}
+</script>
+</body>
+</html>
